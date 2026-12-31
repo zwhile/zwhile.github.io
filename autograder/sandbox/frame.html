@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Code runner</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-p7nS+SEqScZEuswb03j2s22KaafZGskkV7L7RrRolSM=' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+</head><body><script>// Lives in a sandboxed frame with no origin and no network. Starts and stops workers.
+const store = {}, running = new Map(), host = parent;
+addEventListener('message', ({ source, data }) => {
+  if (source !== host) return;
+  if (data.op === 'keep') Object.assign(store, data.files);
+  if (data.op === 'drop') for (const n of data.names) delete store[n];
+  if (data.op === 'start') {
+    const url = URL.createObjectURL(new Blob([store[data.code]], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    running.set(data.worker, w);
+    w.onmessage = (e) => host.postMessage({ worker: data.worker, data: e.data }, '*');
+    w.onerror = (e) => { e.preventDefault(); host.postMessage({ worker: data.worker, data: { fatal: String(e.message ?? 'The worker could not start') } }, '*'); };
+    w.postMessage({ kind: 'init', id: 0, assets: Object.fromEntries(data.assets.map((n) => [n, store[n]])), packages: data.packages });
+  }
+  if (data.op === 'send') running.get(data.worker)?.postMessage(data.message);
+  if (data.op === 'stop') { running.get(data.worker)?.terminate(); running.delete(data.worker); }
+});
+host.postMessage({ ready: true }, '*');</script></body></html>
