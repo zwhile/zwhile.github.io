@@ -116,6 +116,13 @@ footer > div { max-width: 648px; margin: 0 auto; }
 footer button.go { width: 100%; }
 #say { margin: 0; min-height: 1.35em; text-align: center; font-weight: 700; }
 #say.bad { color: var(--lec-red); }
+.team { margin: 0 0 16px; padding: 10px 14px; border: 2px solid #000; border-radius: 8px; background: var(--lec-soft); }
+.team p { margin: 0; }
+.team .name { font: 800 26px/1.15 "Alegreya Sans", sans-serif; }
+.team .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+button.small { min-height: 44px; padding: 0 16px; border: 2px solid #000; border-radius: 6px; background: #fff; color: #000; font: 700 18px/1.1 "Alegreya Sans", sans-serif; cursor: pointer; }
+.typing { margin: 0.4em 0 0; font-style: italic; }
+.or { margin: 18px 0 0; }
 /* What a question can hold. */
 img { max-width: 100%; height: auto; }
 svg { display: block; max-width: 100%; height: auto; }
@@ -206,6 +213,8 @@ button.ask-option.chosen > .ask-letter { background: var(--lec-page); border: 0;
 .ask .is-wrong.ask-option::after { content: "\2717"; content: "\2717" / "not right"; color: var(--lec-red); }
 .ask .is-right:is(input, textarea), .ask .blank.is-right input { border-color: var(--lec-link); box-shadow: inset 0 0 0 1px var(--lec-link); }
 .ask .is-wrong:is(input, textarea), .ask .blank.is-wrong input { border: 2px dashed var(--lec-red); }
+.ask-finish { width: 100%; min-height: 96px; border: 3px solid var(--lec-link); border-radius: 10px; background: var(--lec-page); color: var(--lec-link); font-family: inherit; font-size: 30px; font-weight: 800; line-height: 1.1; cursor: pointer; }
+.ask-finish[aria-pressed="true"] { background: var(--lec-link); color: var(--lec-page); }
 
 </style>
 </head>
@@ -253,7 +262,7 @@ window.LectureQuestions = (function () {
     return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? parseFloat(s) : NaN;
   };
   const same = (a, b) => plain(a) === plain(b) || (!isNaN(number(a)) && number(a) === number(b)) || plain(a).replace(/ /g, "") === plain(b).replace(/ /g, "");
-  const empty = (item, v) => v == null || v === "" || (Array.isArray(v) && !v.some((x) => x != null && x !== ""));
+  const empty = (item, v) => (item.type === "done" ? v !== true : false) || v == null || v === "" || (Array.isArray(v) && !v.some((x) => x != null && x !== ""));
 
   // `right` is the option's number, a list of them, the accepted words, { v, within }, the right
   // order, or the accepted words of each blank.
@@ -276,7 +285,17 @@ window.LectureQuestions = (function () {
     const id = "ask-" + ++made, node = el("div", "ask ask-" + item.type), tell = () => changed && changed();
     let locked = false, get, set, mark = () => {}, left = () => (empty(item, get()) ? 1 : 0);
 
-    if (["choice", "multi", "scale"].includes(item.type)) {
+    if (item.type === "done") {
+      const b = el("button", "ask-finish");
+      let on = false;
+      b.type = "button";
+      const show = () => { b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "\u2713 Done" : "I\u2019m Done"; };
+      b.addEventListener("click", () => { on = !on; show(); tell(); });
+      node.append(b);
+      get = () => on;
+      set = (v) => { on = v === true; show(); };
+      show();
+    } else if (["choice", "multi", "scale"].includes(item.type)) {
       const many = item.type === "multi", boxes = [];
       node.setAttribute("role", many ? "group" : "radiogroup");
       if (many) node.append(el("p", "ask-hint", "Choose all that apply."));
@@ -406,7 +425,7 @@ window.LectureQuestions = (function () {
     } else {
       const num = item.type === "number", x = el(num ? "input" : "textarea"), row = el("div", "ask-line");
       if (num) Object.assign(x, { type: "text", inputMode: "decimal", autocomplete: "off", maxLength: 30, placeholder: "Your number" });
-      else Object.assign(x, { rows: 2, maxLength: 300, placeholder: "Your answer" });
+      else Object.assign(x, { rows: item.long ? 4 : 2, maxLength: item.long || 300, placeholder: "Your answer" });
       x.setAttribute("aria-label", num ? "Your number" + (item.unit ? `, in ${item.unit}` : "") : "Your answer");
       const wrong = el("p", "ask-hint ask-wrong");
       wrong.setAttribute("role", "status");
@@ -462,7 +481,7 @@ window.LectureQuestions = (function () {
   }
   const at = (path) => `${DB}/live/${code}${path}.json`;
 
-  let now, form = null, late = 0, joined = false; // `now` is what the lecture says
+  let now, form = null, late = 0, joined = false, over = 0; // `now` is what the lecture says
   const wait = (title, words, asks) => {
     form = null;
     foot.hidden = true;
@@ -538,18 +557,25 @@ window.LectureQuestions = (function () {
     if (!now || !now.state) {
       if (now === undefined) return;
       const was = joined;
+      if (was && !over) { over = setTimeout(() => { over = -1; show(); }, 6000); return; } // it may only be reloading
+      if (was && over !== -1) return;
+      over = 0;
       joined = false;
       mine.sent = {};
       mine.draft = {};
       keep();
-      return was ? wait("That\u2019s the End", "The lecture was closed, and every answer was deleted. If it opens again, this page comes back by itself.")
+      return was ? wait("That\u2019s the End", "The lecture is over. You can close this page.")
         : wait("Nothing Here Yet", `No lecture is using the code ${code} right now. Check the four numbers beside the QR code.`, true);
     }
+    clearTimeout(over);
+    over = 0;
     if (!joined) { joined = true; here(); }
     if (now.state === "idle") return form && form.solved ? (foot.hidden = false, say.textContent = "The next question will come up here.") : wait("You\u2019re In", "The next question will come up here. Your answers are anonymous.");
-    if (!form || form.id !== now.id) {
+    follow();
+    if (now.groups && !mine.team) return choose();
+    if (!form || form.id !== now.id || form.team !== (now.groups ? mine.team : undefined)) {
       const id = now.id;
-      form = { id, parts: null, sent: mine.sent[id] || "" };
+      form = { id, parts: null, sent: now.groups ? "" : mine.sent[id] || "", team: now.groups ? mine.team : undefined };
       let text = null;
       try { text = await (await fetch(at("/ask/" + id))).json(); } catch (e) { /* below */ }
       if (!form || form.id !== id) return;
@@ -561,22 +587,27 @@ window.LectureQuestions = (function () {
   function build(poll) {
     const kept = (mine.draft || {})[form.id] || form.sent, before = kept ? JSON.parse(kept) : [];
     form.sheet = !!poll.sheet; // answers save as they are typed
+    form.collect = !!poll.collect;
     main.replaceChildren();
-    form.tap = poll.list.length === 1 && poll.list[0].type === "choice"; // one tap is all it takes
+    if (form.team) main.append((form.bar = el("section", "team")));
+    if (form.collect) main.append(el("p", "typing", "Your instructor keeps a copy of these answers."));
+    form.tap = !form.team && poll.list.length === 1 && /^(choice|done)$/.test(poll.list[0].type); // one tap is all it takes
     form.parts = poll.list.map((q, k) => {
       ["ask", "table"].forEach((x) => { if (q[x]) q[x] = safe(q[x]); });
       ["options", "lefts", "rights"].forEach((x) => { if (q[x]) q[x] = q[x].map(safe); });
       const box = el("section", "q"), ask = el("div", "words");
       ask.innerHTML = q.ask;
-      const f = LectureQuestions.form(q, changed), out = el("p", "said"), why = el("div", "why");
+      const f = LectureQuestions.form(q, () => (form.team ? edited(k) : changed())), busy = el("p", "typing"), out = el("p", "said"), why = el("div", "why");
       why.hidden = true;
       if (before[k] != null) f.set(before[k]);
-      box.append(ask, f.node, out, why);
+      busy.setAttribute("role", "status");
+      box.append(ask, f.node, ...(form.team ? [busy] : []), out, why);
       main.append(box);
-      return { q, f, out, why, done: false };
+      return { q, f, out, why, busy, k, done: false };
     });
     main.scrollIntoView();
     scrollTo(0, 0);
+    if (form.team) return together();
     changed(true);
     if (form.sheet && kept && kept !== form.sent) { clearTimeout(tapped); tapped = setTimeout(post, 300); } // typed just before another poll came up
   }
@@ -585,7 +616,7 @@ window.LectureQuestions = (function () {
   let tapped = 0;
   const without = (o, id) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k !== id).slice(0, 3)); // the last few are enough
   function changed(quiet) {
-    if (!form || !form.parts || now.state !== "open") return;
+    if (!now || !form || !form.parts || now.state !== "open") return;
     if (quiet !== true) { mine.draft = { [form.id]: answer(), ...without(mine.draft, form.id) }; keep(); }
     if ((form.tap || form.sheet) && quiet !== true) { clearTimeout(tapped); tapped = setTimeout(post, form.tap ? 150 : 900); }
     button();
@@ -596,13 +627,15 @@ window.LectureQuestions = (function () {
     send.hidden = !open || form.tap || form.sheet;
     send.disabled = none || same || form.busy;
     send.textContent = form.busy ? "Sending\u2026" : same && !none ? "Sent" : form.sent ? "Send Changes" : blank() && !none ? `Send (${blank()} still blank)` : "Send";
+    const done = form.parts.length === 1 && form.parts[0].q.type === "done";
+    if (open && !form.bad && done) return tellThem(!same && form.sent ? "Saving\u2026" : none ? "Tap the button when you\u2019re done." : "Your instructor can see that you\u2019re done, but not who you are. Tap again if you aren\u2019t.");
     if (open && !form.bad) tellThem(form.sheet ? (none ? "Answers save by themselves as you go." : same ? (blank() ? `Saved. ${blank()} still blank.` : "Saved. That\u2019s all of them.") : "Saving\u2026") : form.sent && same ? "Your answer is in. You can still change it." : form.tap ? "Tap an answer." : "");
   }
   function tellThem(words, bad) { if (say.textContent !== words) say.textContent = words; say.classList.toggle("bad", !!bad); }
   async function post() {
-    if (!form || !form.parts || form.busy) return;
+    if (!form || !form.parts || form.busy || form.team) return;
     const f = form, text = answer();
-    if (blank() === f.parts.length || text === f.sent) return;
+    if ((blank() === f.parts.length && !f.sent) || text === f.sent) return;
     f.busy = true;
     f.bad = false;
     button();
@@ -618,8 +651,9 @@ window.LectureQuestions = (function () {
   function update() {
     const open = now.state === "open";
     tick();
-    if (open) { form.parts.forEach((p) => p.f.lock(false)); return button(); }
-    if (now.state === "closing" && !form.last) { form.last = true; post(); } // whatever is filled in counts
+    if (form.team) { if (open || now.state === "closing") { form.parts.forEach(sendPart); return together(); } }
+    else if (open) { form.parts.forEach((p) => p.f.lock(false)); return button(); }
+    if (now.state === "closing" && !form.last && !form.team) { form.last = true; post(); } // whatever is filled in counts
     form.parts.forEach((p) => p.f.lock(true));
     foot.hidden = false;
     send.hidden = true;
@@ -641,14 +675,173 @@ window.LectureQuestions = (function () {
       if (form.parts.length > 1) p.f.node.closest(".q").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
     foot.hidden = !!form.solved;
-    tellThem(form.solved ? "" : form.sent ? "Your answer is in. Watch the screen." : "Answers are closed. Watch the screen.");
+    tellThem(form.solved ? "" : form.team ? (blank() === form.parts.length ? "Answers are closed." : "Your group\u2019s answers are in.") : form.parts[0].q.type === "done" ? "This is closed now." : form.collect ? (form.sent ? "Your answers are in. Thank you!" : "Answers are closed.") : form.sent ? "Your answer is in. Watch the screen." : "Answers are closed. Watch the screen.");
   }
   function tick() {
-    const left = now && now.state === "open" && now.ends && form && form.parts ? Math.max(0, Math.ceil((now.ends - Date.now() - late) / 1000)) : null;
+    const left = now && now.state === "open" && now.ends && !now.noClock && form && form.parts ? Math.max(0, Math.ceil((now.ends - Date.now() - late) / 1000)) : null;
     time.hidden = left == null;
     if (left == null) return;
     time.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
     time.classList.toggle("soon", left <= 10);
+  }
+
+  // ---- Groups ---------------------------------------------------------------------
+  // A group is a number that its members type in, and it lasts for the lecture. Everyone in it
+  // sees the same answers. Either one person writes, or everyone can: then a question is held
+  // for a few seconds by whoever is typing in it.
+  const HOLD = 4000;
+  let team = null, teamStream = null, teamOf = "", teamHeard = 0;
+  const teamAt = (path, t) => at("/teams/g" + (t || mine.team) + path);
+  const putTeam = (path, body, t) => fetch(teamAt(path, t), { method: "PUT", body: JSON.stringify(body) });
+  const present = () => { const all = Object.values((team && team.members) || {}), newest = Math.max(0, ...all); return all.filter((t) => t > newest - 30000).length; };
+  if (!mine.me) { mine.me = "m" + Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => (b % 36).toString(36)).join(""); keep(); }
+  function follow() { // listens to this phone's group, only while there is a question for groups
+    const want = now && now.groups && mine.team && !document.hidden ? mine.team : "";
+    if (want === teamOf) return;
+    if (teamStream) teamStream.close();
+    teamStream = null;
+    teamOf = want;
+    if (!want) return;
+    team = null;
+    attend();
+    const s = (teamStream = new EventSource(teamAt(""))), news = (f) => (e) => { if (s !== teamStream) return; teamHeard = Date.now(); f(JSON.parse(e.data)); if (form && form.team && form.parts) together(); };
+    const into = (path, data) => {
+      const parts = path.split("/").filter(Boolean);
+      if (!parts.length) { team = data || {}; return; }
+      let n = team || (team = {});
+      parts.slice(0, -1).forEach((k) => (n = n[k] = n[k] && typeof n[k] === "object" ? n[k] : {}));
+      if (data == null) delete n[parts[parts.length - 1]]; else n[parts[parts.length - 1]] = data;
+    };
+    teamHeard = Date.now();
+    s.addEventListener("put", news((m) => into(m.path, m.data)));
+    s.addEventListener("patch", news((m) => Object.entries(m.data || {}).forEach(([k, v]) => into(m.path + "/" + k, v))));
+    s.addEventListener("keep-alive", () => (teamHeard = Date.now()));
+    s.onerror = () => { if (s === teamStream && s.readyState === 2) { teamOf = ""; setTimeout(follow, 3000); } };
+  }
+  async function attend() { // says that this person is still in the group
+    if (!now || !now.groups || !mine.team || document.hidden) return;
+    try {
+      await putTeam("/members/" + mine.me, { ".sv": "timestamp" });
+      if (now.groups === "one" && team && (!team.writer || !(team.members || {})[team.writer])) await putTeam("/writer", mine.me);
+    } catch (e) { /* the next one will do */ }
+  }
+  setInterval(attend, 8000);
+  setInterval(() => { if (teamStream && Date.now() - teamHeard > 75000) { teamOf = ""; follow(); } }, 5000);
+  document.addEventListener("visibilitychange", () => { follow(); attend(); });
+
+  function choose(words) {
+    if (form && form.choosing && words == null) return;
+    form = { choosing: true };
+    foot.hidden = true;
+    time.hidden = true;
+    const box = el("div", "wait"), make = el("button", "go", "Make a Group"), f = el("form", "code"), x = el("input"), b = el("button", "go", "Join"), said = el("p", "typing", words || "");
+    said.setAttribute("role", "alert");
+    make.type = "button";
+    Object.assign(x, { inputMode: "numeric", maxLength: 3, autocomplete: "off", pattern: "[0-9]{3}", required: true });
+    x.setAttribute("aria-label", "Your group\u2019s three numbers");
+    f.append(x, b);
+    const busy = (on) => [make, b].forEach((n) => (n.disabled = on));
+    make.addEventListener("click", async () => { busy(true); await enter(""); });
+    f.addEventListener("submit", async (e) => { e.preventDefault(); busy(true); await enter(x.value.trim()); });
+    const p = el("p"), q = el("p", "or");
+    p.append(make);
+    q.append(el("span", "", "Or type the three numbers that your group has:"));
+    box.append(el("b", "", "Answer as a Group"), el("span", "", "One person makes a group, and everyone else joins it. You can also make one just for yourself."), p, q, f, said);
+    main.replaceChildren(box);
+    scrollTo(0, 0);
+  }
+  async function enter(number) {
+    try {
+      if (number) {
+        const r = await fetch(teamAt("/members", number), { cache: "no-store" });
+        if (r.status === 401 || r.status === 403) return choose("Groups aren\u2019t working yet. Please tell your instructor.");
+        if (!(await r.json())) return choose(`No group has the number ${number}. Check it with whoever made the group.`);
+      } else {
+        for (let i = 0; i < 40 && !number; i++) {
+          const n = String(100 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900)), r = await fetch(teamAt("/members", n), { cache: "no-store" });
+          if (r.status === 401 || r.status === 403) return choose("Groups aren\u2019t working yet. Please tell your instructor.");
+          if (!(await r.json())) number = n;
+        }
+        if (!number) return choose("That didn\u2019t work. Try again.");
+      }
+      const r = await fetch(teamAt("/members/" + mine.me, number), { method: "PUT", body: '{".sv":"timestamp"}' });
+      if (!r.ok) return choose("That didn\u2019t work. Try again.");
+    } catch (e) { return choose("There\u2019s no connection. Try again in a moment."); }
+    mine.team = number;
+    keep();
+    form = null;
+    show();
+  }
+  async function leaveTeam() {
+    const t = mine.team;
+    if (form && form.parts) form.parts.forEach(sendPart);
+    mine.team = "";
+    keep();
+    form = null;
+    follow();
+    show();
+    try { await fetch(teamAt("/members/" + mine.me, t), { method: "DELETE" }); } catch (e) { /* it runs out by itself */ }
+  }
+  const work = (k) => (((team && team.work) || {})[form.id] || {})["q" + k];
+  const writes = () => now.groups !== "one" || !team || !team.writer || team.writer === mine.me;
+  function edited(k) { // someone typed here on this phone
+    const p = form.parts[k];
+    p.mineAt = Date.now();
+    p.waiting = true;
+    // The first letter goes out at once, which holds the question. The rest follow every moment.
+    if (!p.lastSent || Date.now() - p.lastSent > HOLD - 500) sendPart(p); else if (!p.soon) p.soon = setTimeout(() => sendPart(p), 700);
+    footer();
+  }
+  async function sendPart(p) {
+    if (!p.waiting || p.sending || !form || !form.team || !now || now.id !== form.id) return;
+    clearTimeout(p.soon);
+    p.soon = 0;
+    const f = form, v = JSON.stringify(p.f.value());
+    p.waiting = false;
+    p.sending = true;
+    p.lastSent = Date.now();
+    let r = null;
+    try { r = await putTeam(`/work/${f.id}/q${p.k}`, { v, by: mine.me, at: { ".sv": "timestamp" } }); } catch (e) { /* no connection */ }
+    p.sending = false;
+    if (form !== f) return;
+    f.bad = !(r && r.ok);
+    if (!r) { p.waiting = true; setTimeout(() => sendPart(p), 2000); }
+    else if (p.waiting) p.soon = setTimeout(() => sendPart(p), 300);
+    footer();
+  }
+  function footer() {
+    if (!now || !form || !form.team || !form.parts || (now.state !== "open" && now.state !== "closing")) return;
+    foot.hidden = false;
+    send.hidden = true;
+    const none = blank() === form.parts.length, going = form.parts.some((p) => p.waiting || p.sending);
+    if (form.bad) return tellThem("There\u2019s no connection. Trying again\u2026", true);
+    tellThem(going ? "Saving\u2026" : none ? (writes() ? "Answers save for the whole group as you go." : "The answers will show up here.") : blank() ? `Saved for Group ${mine.team}. ${blank()} still blank.` : `Saved for Group ${mine.team}. That\u2019s all of them.`);
+  }
+  let again = 0;
+  function together() { // the group's answers, on this phone
+    if (!now || !form || !form.team || !form.parts || !form.bar) return;
+    const open = now.state === "open", can = writes(), n = Math.max(1, present());
+    const words = `${n} ${n === 1 ? "person" : "people"} here. Others join with ${mine.team}.`, role = now.groups !== "one" ? "Everyone in the group can write." : can ? "You are writing for the group." : "Someone else is writing for the group.";
+    const look = [words, role, can, open].join("|");
+    if (form.look !== look) {
+      form.look = look;
+      const row = el("div", "row"), small = (t, f) => { const b = el("button", "small", t); b.type = "button"; b.addEventListener("click", f); row.append(b); };
+      if (open && !can) small("Write Instead", async () => { try { await putTeam("/writer", mine.me); } catch (e) { /* they can press it again */ } });
+      small("Leave This Group", leaveTeam);
+      form.bar.replaceChildren(el("p", "name", "Group " + mine.team), el("p", "", words), el("p", "", role), row);
+    }
+    clearTimeout(again);
+    let wait = 0;
+    form.parts.forEach((p) => {
+      const w = work(p.k), other = w && w.by !== mine.me, age = w ? Date.now() + late - w.at : Infinity, held = now.groups === "all" && other && age < HOLD;
+      if (w && !p.waiting && !p.sending && (other || !p.mineAt) && w.v !== JSON.stringify(p.f.value())) { try { p.f.set(JSON.parse(w.v)); } catch (e) { /* not an answer */ } }
+      if (held) wait = Math.max(wait, HOLD - age);
+      p.f.lock(!open || !can || held);
+      const says = held && open ? "Someone in your group is writing here\u2026" : "";
+      if (p.busy.textContent !== says) p.busy.textContent = says;
+    });
+    if (wait) again = setTimeout(together, wait + 60);
+    footer();
   }
   setInterval(tick, 250);
   listen();
