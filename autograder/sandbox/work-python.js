@@ -149,7 +149,9 @@ def run(files, main, code, stdin):
         err = {"kind": "output", "message": "", "file": "", "line": 0, "column": 0, "stage": stage}
     except BaseException as e:
         file, line, column = _where(e, names)
-        kind = "syntax" if isinstance(e, SyntaxError) else "input" if isinstance(e, EOFError) else "runtime"
+        frames = [f.f_code.co_filename for f, _ in traceback.walk_tb(e.__traceback__)]
+        raised = bool(frames) and frames[-1].startswith(ROOT + "/")
+        kind = "syntax" if isinstance(e, SyntaxError) and not raised else "input" if isinstance(e, EOFError) else "runtime"
         err = {"kind": kind, "type": type(e).__name__, "message": _message(e), "file": file, "line": line, "column": column, "stage": stage}
     finally:
         sys.stdin, sys.stdout, sys.stderr = old

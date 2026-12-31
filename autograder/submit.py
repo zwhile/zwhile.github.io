@@ -5,7 +5,7 @@
     python3 submit.py CODE file.cpp
 
 Needs only Python 3.6 or newer, openssl, and g++ for C++ assignments."""
-import argparse, base64, datetime, getpass, gzip, hashlib, hmac, json, os, re, shutil, struct, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request, uuid, zlib
+import argparse, base64, builtins, datetime, getpass, gzip, hashlib, hmac, json, os, re, shutil, struct, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request, uuid, zlib
 
 SITE = os.environ.get("AUTOGRADER_SITE", "https://zwhile.prof/autograder")
 
@@ -79,6 +79,31 @@ def matches(got, want, how, tolerance):
         a, b = ([float(x) for x in re.findall(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", s)] for s in (got, want))
         return len(a) == len(b) and all(abs(x - y) <= tolerance * max(1, abs(y)) for x, y in zip(a, b))
     return tidy(got) == tidy(want)
+
+
+def seal(c, got):
+    how = c.get("match", "lines")
+    text = got.replace("\r\n", "\n") if how == "exact" else loose(got) if how == "loose" else tidy(got)
+    return hashlib.sha256((c["salt"] + "\n" + text).encode()).hexdigest()
+
+
+def brief(problem):
+    """Help with the student's own code, without what the check ran."""
+    if "\n" not in problem and problem.startswith(("This took", "Your program printed")):
+        return problem
+    if problem.startswith("The program crashed"):
+        return problem.split(")")[0] + ")."
+    if "Traceback" in problem or re.search(r"^\w*Error", problem.split("\n")[-1]):
+        kind = re.match(r"\w+", problem.split("\n")[-1])
+        lines = [m for m in re.findall(r'File "([^"]+)", line (\d+)', problem) if not m[0].startswith("<") and "/lib/" not in m[0]]
+        where = " on line %s of %s" % (lines[-1][1], os.path.basename(lines[-1][0])) if lines else ""
+        syntax = re.search(r"^(SyntaxError|IndentationError|TabError): .*", problem.split("\n")[-1])
+        return (syntax.group(0) if syntax and "    raise " not in problem else kind.group(0) if kind and hasattr(builtins, kind.group(0)) else "Your code stopped with an error") + where
+    errors = re.findall(r"^(\S+?):(\d+):\d+: (?:fatal )?error: (.*)$", problem, re.M)
+    if errors:
+        name, line, said = errors[0]
+        return "This check could not use your code: " + said if name == "check" else "Line %s of %s: %s" % (line, name, said)
+    return "Your code could not be built or run. Check that your names match the instructions."
 
 
 def without_comments(source, language):
@@ -214,6 +239,10 @@ def run_checks(plan, files):
             print(textwrap.indent(n.rstrip(), "           "))
 
     def tell(c, out, problem):
+        if c.get("hidden"):
+            ok = not problem and (seal(c, out) == c["answer"] if c.get("answer") else matches(out, c.get("expect", ""), c.get("match", "lines"), c.get("tolerance") or 1e-6))
+            wanted = ["Expected:", textwrap.indent(c["expect"].strip()[:800] or "(nothing)", "  ")] if c.get("expect") is not None and not problem and not c.get("resultOnly") and c.get("match") != "pattern" else []
+            return show(c, ok, [] if ok else [brief(problem) if problem else "Your code ran, but it gave a different answer."] + wanted + (["Hint: " + c["hint"]] if c.get("hint") else []))
         if problem:
             return show(c, False, [problem[-1500:]] + (["Hint: " + c["hint"]] if c.get("hint") else []))
         ok = matches(out, c.get("expect", ""), c.get("match", "lines"), c.get("tolerance") or 1e-6)
@@ -235,7 +264,9 @@ def run_checks(plan, files):
             for c in p["checks"]:
                 absent = [w for w in c.get("mustUse") or [] if not uses(every, w, plan["language"])]
                 present = [w for w in c.get("mustNotUse") or [] if uses(every, w, plan["language"])]
-                if absent or present:
+                if (absent or present) and c.get("hidden"):
+                    show(c, False, ["Look at the instructions again for what your code has to use or avoid."] + (["Hint: " + c["hint"]] if c.get("hint") else []))
+                elif absent or present:
                     show(c, False, ["Your code needs to use %s." % " and ".join(absent)] if absent else ["Your code uses %s, which this assignment does not allow." % " and ".join(present)])
                 elif (c.get("mustUse") or c.get("mustNotUse")) and all(c.get(k) is None for k in ("code", "expect", "stdin", "question")):
                     show(c, True)

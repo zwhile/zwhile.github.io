@@ -1,6 +1,7 @@
 // Runs the checks for one submission and decides which passed.
 // Expected answers stay in this file's hands; the student's code never receives them.
 import { TimeUp } from './sandbox.js';
+import { fingerprint } from './seal.js';
 
 // ---- comparing ----
 const tidyLines = (s) => s.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').replace(/^\n+|\n+$/g, '');
@@ -15,6 +16,10 @@ export function matches(got, want, how = 'lines', tolerance = 1e-6) {
   if (how === 'numbers') { const a = numbers(got), b = numbers(want); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= tolerance * Math.max(1, Math.abs(b[i]))); }
   return tidyLines(got) === tidyLines(want);
 }
+// Checks that show only their result carry a fingerprint of the right answer instead of the answer.
+export const canSeal = (how = 'lines') => ['lines', 'exact', 'loose'].includes(how);
+export const sealText = (salt, text, how = 'lines') => fingerprint(`${salt}\n${how === 'exact' ? text.replace(/\r\n/g, '\n') : how === 'loose' ? loose(text) : tidyLines(text)}`);
+export const sealTable = (salt, t, { ordered = false, columns = false } = {}) => { const rows = t?.rows.map((r) => JSON.stringify(r.map(cell))); return fingerprint(`${salt}\n${t ? JSON.stringify([t.count, t.columns.length, columns ? t.columns.map((c) => c.toUpperCase()) : 0, ordered ? rows : rows.sort()]) : 'none'}`); };
 const cell = (v) => (v === null ? '\u0000' : /^-?\d+(\.\d+)?$/.test(v) ? String(+(+v).toFixed(8)) : String(v).trimEnd());
 export function sameTable(got, want, { ordered = false, columns = false } = {}) {
   if (!got || !want) return !got && !want;
@@ -80,7 +85,7 @@ const compileError = (notes, files) => {
 };
 const slow = (limit) => ({ status: 'slow', note: `This took longer than ${limit} second${limit === 1 ? '' : 's'}, so it was stopped. Look for a loop that never ends, or work that repeats more than it needs to.` });
 
-const judge = (check, out) => (matches(out, check.expect, check.match, check.tolerance) ? { status: 'passed', got: out } : { status: 'failed', got: out });
+const judge = async (check, out) => ((check.answer ? (await sealText(check.salt, out, check.match)) === check.answer : matches(out, check.expect, check.match, check.tolerance)) ? { status: 'passed', got: out } : { status: 'failed', got: out });
 
 // ---- languages ----
 async function python(plan, files, given, checks, box, tell) {
@@ -92,7 +97,7 @@ async function python(plan, files, given, checks, box, tell) {
     const limit = c.limit ?? plan.limit;
     try {
       const r = await box.call('python', 'run', { files, given, main: c.file ?? main, code: c.code, stdin: c.stdin }, { limit: limit * 1000, packages: plan.packages });
-      const result = r.err ? { ...pythonError(r.err, files), got: r.out } : judge(c, r.out);
+      const result = r.err ? { ...pythonError(r.err, files), got: r.out } : await judge(c, r.out);
       if (result.kind === 'syntax' && r.err.file !== '<check>') broken = result;
       c.done(result);
     } catch (e) { if (!(e instanceof TimeUp)) throw e; c.done(slow(limit)); }
@@ -110,7 +115,7 @@ async function cpp(plan, files, given, checks, box, tell, onNotes) {
     const limit = c.limit ?? plan.limit;
     try {
       const r = await box.call('exec', 'run', { wasm, args, stdin: c.stdin, files: given }, { limit: limit * 1000, once: true });
-      return r.error ? { ...cppFault(r.error, files), got: r.out } : judge(c, r.out);
+      return r.error ? { ...cppFault(r.error, files), got: r.out } : await judge(c, r.out);
     } catch (e) { if (!(e instanceof TimeUp)) throw e; return slow(limit); }
   };
   // 1. Does every file compile on its own?
@@ -185,22 +190,37 @@ async function sql(plan, files, given, checks, box, tell) {
       const r = await box.call('sql', 'run', { setup: c.setup ?? plan.setup ?? '', script: files[name] ?? '', question: c.question, code: c.code }, { limit: limit * 1000 + 3000 });
       if (r.err?.kind === 'missing') c.done({ status: 'error', kind: 'missing', note: `Nothing is labelled as question ${r.err.message}. Put a comment such as -- Q${r.err.message} on the line above your answer.` });
       else if (r.err) c.done({ status: 'error', kind: r.err.kind, detail: r.err.message, spot: r.err.line ? line(files, { file: name, line: r.err.line }) : null, note: r.err.kind === 'check' ? 'Your script ran, but a table or column this check looks for is missing.' : r.err.kind === 'setup' ? 'The setup for this assignment has a mistake. Please tell me.' : '' });
+      else if (c.answer) c.done({ status: (await sealTable(c.salt, r.table, c)) === c.answer ? 'passed' : 'failed' });
       else if (!r.table) c.done({ status: c.table === null ? 'passed' : 'failed', note: c.table ? 'Your answer ran, but it did not return a table.' : '', table: null });
       else c.done({ status: sameTable(r.table, c.table, c) ? 'passed' : 'failed', table: r.table, note: c.table && r.table.count !== c.table.count ? `Your answer returns ${r.table.count} row${r.table.count === 1 ? '' : 's'}; it should return ${c.table.count}.` : c.table && r.table.columns.length !== c.table.columns.length ? `Your answer has ${r.table.columns.length} column${r.table.columns.length === 1 ? '' : 's'}; it should have ${c.table.columns.length}.` : c.ordered && sameTable(r.table, c.table, { ...c, ordered: false }) ? 'The rows are right, but the order is not.' : '' });
     } catch (e) { if (!(e instanceof TimeUp)) throw e; c.done(slow(limit)); }
   }
 }
 
+// For checks that do not show what they ran: keeps help about the student's own code,
+// and leaves out anything that would tell what was tested.
+function resultOnly(r, language) {
+  if (r.about === 'code') return { status: r.status, note: 'Look at the instructions again for what your code has to use or avoid.' };
+  if (r.status === 'passed') return { status: 'passed' };
+  if (r.status === 'failed') return { status: 'failed', note: 'Your code ran, but it gave a different answer.' };
+  if (r.status === 'slow' || r.kind === 'syntax' || (r.kind === 'missing' && language !== 'python')) { const { got, table, ...rest } = r; return rest; }
+  const out = { status: r.status, kind: r.kind, spot: r.spot, note: r.note }, type = String(r.detail ?? '').split(':')[0];
+  if (language === 'python') { if (pythonHelp[type]) out.detail = type; }
+  else if (language === 'cpp') out.detail = r.detail?.replace(/(never caught): [\s\S]*/, '$1.');
+  else if (r.spot) out.detail = r.detail;
+  return out;
+}
+
 // Returns { results: { checkId: result }, notes: [compiler warnings] }.
 export async function runChecks(plan, files, box, { onCheck, onResult, keep = () => true } = {}) {
   const results = {}, notes = [], all = plan.parts.flatMap((p) => p.checks ?? []).filter(keep), live = [];
   for (const c of all) {
-    const done = (r) => { results[c.id] = r; onResult?.(c, r); };
+    const done = (r) => { if (c.hidden) r = resultOnly(r, plan.language); results[c.id] = r; onResult?.(c, r); };
     const absent = plan.submit.filter((n) => !(n in files));
     if (absent.length === plan.submit.length) done({ status: 'error', kind: 'missing', note: 'No code was submitted.' });
     else if (c.mustUse || c.mustNotUse) {
       const wrong = lookFor(c, files, plan.language);
-      if (wrong || (c.code == null && c.expect == null && c.stdin == null && c.question == null)) done(wrong ? { status: 'failed', note: wrong } : { status: 'passed' });
+      if (wrong || (c.code == null && c.expect == null && c.stdin == null && c.question == null)) done(wrong ? { status: 'failed', note: wrong, about: 'code' } : { status: 'passed' });
       else live.push({ ...c, done });
     } else live.push({ ...c, done });
   }
