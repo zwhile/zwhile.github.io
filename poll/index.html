@@ -93,7 +93,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: #fff; color: #000; font: 500 20px/1.35 "Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif; font-variant-numeric: lining-nums; }
 [hidden] { display: none !important; }
-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 7px 16px; background: #000; color: #fff; border-bottom: 5px solid var(--lec-red); }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 7px max(16px, calc((100% - 648px) / 2)); background: #000; color: #fff; border-bottom: 5px solid var(--lec-red); }
 header h1 { margin: 0; font: 800 39px/1 "Alegreya Sans SC", "Alegreya Sans", sans-serif; white-space: nowrap; }
 #time { font: 800 39px/1 "Alegreya Sans", sans-serif; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
 #time.paused { font-size: 26px; }
