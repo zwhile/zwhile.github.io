@@ -1,13 +1,13 @@
 /* The same look as the live poll page: black bar, red line, Alegreya Sans. */
 :root { color-scheme: light; --red: #a80b24; --teal: #005c6b; --gray: #505050; --line: #757575; --soft: #f5f5f5; --mark: #f6d44d; }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding: 80px 0 24px; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding: 86px 0 24px; }
 body { margin: 0; background: #fff; color: #000; font: 500 20px/1.5 "Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif; font-variant-numeric: lining-nums; }
 [hidden] { display: none !important; }
 header { position: sticky; top: 0; z-index: 5; background: #000; color: #fff; border-bottom: 5px solid var(--red); }
-header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; max-width: 760px; min-height: 52px; margin: 0 auto; padding: 4px 16px; }
+header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; max-width: 760px; min-height: 52px; margin: 0 auto; padding: 7px 16px; }
 header p { margin: 0; }
-.site { font: 800 26px/1 "Alegreya Sans SC", "Alegreya Sans", sans-serif; }
+.site { font: 800 39px/1 "Alegreya Sans SC", "Alegreya Sans", sans-serif; white-space: nowrap; }
 #where { font-weight: 700; line-height: 1.2; }
 #where:empty { display: none; }
 main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
