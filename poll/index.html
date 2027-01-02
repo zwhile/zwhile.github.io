@@ -15,8 +15,7 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>Live Poll</title>
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/images/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23a80b24'/%3E%3Cpath d='M4 8.5l2.7 2.7L12 5.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <style>
 @font-face {
   font-family: 'Alegreya Sans';
@@ -94,13 +93,15 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: #fff; color: #000; font: 500 20px/1.35 "Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif; font-variant-numeric: lining-nums; }
 [hidden] { display: none !important; }
-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 7px max(16px, calc((100% - 648px) / 2)); background: #000; color: #fff; border-bottom: 5px solid var(--lec-red); }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 7px 16px; background: #000; color: #fff; border-bottom: 5px solid var(--lec-red); }
 header h1 { margin: 0; font: 800 39px/1 "Alegreya Sans SC", "Alegreya Sans", sans-serif; white-space: nowrap; }
 #time { font: 800 39px/1 "Alegreya Sans", sans-serif; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
 #time.paused { font-size: 26px; }
 #time.soon { background: #f6d44d; color: #000; padding: 2px 10px 4px; margin: -3px 0; border-radius: 4px; }
-main { max-width: 680px; margin: 0 auto; padding: 16px 16px 150px; }
-.wait { padding: 12vh 0 0; text-align: center; font-size: 22px; }
+main { max-width: 680px; margin: 0 auto; padding: 16px 16px 10px; }
+#ask { box-sizing: border-box; max-width: 648px; margin: 0 auto; padding: 18px 0 150px; border-top: 2px solid #000; } @media (max-width: 680px) { #ask { margin: 0 16px; } }
+.wait + * { margin-top: 0; }
+.wait { padding: 6vh 0 7vh; text-align: center; font-size: 22px; }
 .wait b { display: block; margin-bottom: 6px; font-size: 28px; }
 form.code { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 form.code input { width: 6.5em; min-height: 56px; padding: 4px 8px; border: 2px solid #000; border-radius: 6px; background: #fff; color: #000; font: 700 32px/1 "Alegreya Sans", sans-serif; font-variant-numeric: lining-nums tabular-nums; text-align: center; letter-spacing: 0.12em; }
@@ -125,6 +126,9 @@ footer button.go.again { background: #fff; border-color: #000; color: #000; }
 .team .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 button.small { min-height: 44px; padding: 0 16px; border: 2px solid #000; border-radius: 6px; background: #fff; color: #000; font: 700 18px/1.1 "Alegreya Sans", sans-serif; cursor: pointer; }
 .typing { margin: 0.4em 0 0; font-style: italic; }
+.asked { margin: 0.5em 0 0; padding-left: 1.2em; } .asked:empty { display: none; }
+.q > textarea + .go { margin-top: 10px; }
+[hidden] { display: none !important; }
 .or { margin: 18px 0 0; }
 .before h2 { margin: 0; font: 800 30px/1.15 "Alegreya Sans", sans-serif; }
 .before p { margin: 4px 0 0; }
@@ -226,6 +230,7 @@ button.ask-option.chosen > .ask-letter { background: var(--lec-page); border: 0;
 <body>
 <header><h1>Live Poll</h1><div id="time" role="timer" hidden></div></header>
 <main id="main"><div class="wait"><b>One moment…</b></div></main>
+<section id="ask" class="q ask" hidden></section>
 <footer id="foot" hidden><div><button type="button" class="go" id="send">Send</button><p id="say" role="status"></p></div></footer>
 <script>
 /* Questions that are answered, not only read. The audience page for live polls and the student
@@ -558,10 +563,51 @@ window.LectureQuestions = (function () {
     d.body.querySelectorAll("a[href]").forEach((n) => { n.target = "_blank"; n.rel = "noopener noreferrer"; });
     return d.body.innerHTML;
   }
+  // A box for questions, under whatever else is on the page. It's there whenever the lecture says
+  // what to put over it. Questions go in one at a time, and only the presenter can read them.
+  const MOST = 20, askBox = $("ask");
+  let asker = null;
+  function ask(said) {
+    const words = now && now.state && now.asks && !now.until ? String(now.asks) : "";
+    askBox.hidden = !words;
+    if (!words) return;
+    if (!asker) {
+      const h = el("div", "words"), head = el("p"), t = el("textarea"), b = el("button", "go", "Send Question"), list = el("ul", "asked"), note = el("p", "typing");
+      h.append(head);
+      Object.assign(t, { rows: 2, maxLength: 300, value: mine.asking || "" });
+      b.type = "button";
+      note.setAttribute("role", "status");
+      askBox.append(h, t, b, note, list);
+      asker = { head, t, b, list, note, going: false };
+      t.addEventListener("input", () => { mine.asking = t.value; keep(); ask(); });
+      b.addEventListener("click", sendAsk);
+    }
+    const { head, t, b, list, note } = asker, sent = mine.asked || [], full = sent.length >= MOST;
+    if (head.textContent !== words) { head.textContent = words; t.setAttribute("aria-label", words); }
+    t.hidden = b.hidden = full;
+    b.disabled = !t.value.trim() || asker.going;
+    b.textContent = asker.going ? "Sending\u2026" : "Send Question";
+    list.replaceChildren(...sent.slice(-3).map((x) => el("li", "", x)));
+    const says = said || (asker.going ? "" : sent.length ? (full ? "Sent." : "Sent. You can ask another one.") : "This is anonymous.");
+    if (note.textContent !== says) note.textContent = says;
+  }
+  async function sendAsk() {
+    const x = asker.t.value.replace(/\s+/g, " ").trim();
+    if (!x || asker.going) return;
+    asker.going = true;
+    ask();
+    const sent = mine.asked || [];
+    let r = null;
+    try { r = await fetch(at(`/asks/${mine.phone}/q${sent.length}`), { method: "PUT", body: JSON.stringify(x) }); } catch (e) { /* no connection */ }
+    asker.going = false;
+    if (r && r.ok) { mine.asked = [...sent, x]; mine.asking = asker.t.value = ""; keep(); }
+    ask(r && r.ok ? "" : r ? "That didn\u2019t go through. Please tell your instructor." : "There\u2019s no connection. Try again in a moment.");
+  }
   let ending = 0;
   async function show() {
     if (!now || !now.state) {
       if (now === undefined) return;
+      ask();
       const was = joined;
       if (was && !over) { over = setTimeout(() => { over = -1; show(); }, 6000); return; } // it may only be reloading
       if (was && over !== -1) return;
@@ -569,12 +615,14 @@ window.LectureQuestions = (function () {
       joined = false;
       mine.sent = {};
       mine.draft = {};
+      mine.asked = [];
       keep();
       return was ? wait("That\u2019s the End", "The lecture is over. You can close this page.")
         : wait("Nothing Here Yet", `No lecture is using the code ${code} right now. Check the four numbers beside the QR code.`, true);
     }
     clearTimeout(over);
     over = 0;
+    ask();
     clearTimeout(ending);
     if (now.until && /open|closing/.test(now.state)) { // it closes by itself after the lecture, and takes what is filled in just before
       const left = now.until - Date.now() - late;
@@ -640,12 +688,13 @@ window.LectureQuestions = (function () {
     foot.hidden = false;
     send.classList.remove("again");
     send.hidden = !open || form.tap || form.sheet;
+    const before = form.sent;
     send.disabled = none || same || form.busy;
-    send.textContent = form.busy ? "Sending\u2026" : same && !none ? "Sent" : form.sent ? "Send Changes" : blank() && !none && !form.feedback ? `Send (${blank()} still blank)` : "Send";
+    send.textContent = form.busy ? "Sending\u2026" : same && !none ? "Sent" : before ? "Send Changes" : blank() && !none && !form.feedback ? `Send (${blank()} still blank)` : "Send";
     const done = form.parts.length === 1 && form.parts[0].q.type === "done";
-    if (open && !form.bad && done) return tellThem(!same && form.sent ? "Saving\u2026" : none ? "Tap the button when you\u2019re done." : "Your instructor can see that you\u2019re done, but not who you are. Tap again if you aren\u2019t.");
+    if (open && !form.bad && done) return tellThem(!same && before ? "Saving\u2026" : none ? "Tap the button when you\u2019re done." : "Your instructor can see that you\u2019re done, but not who you are. Tap again if you aren\u2019t.");
     if (open && !form.bad && form.feedback) return tellThem(same && !none ? "Thanks! That helps." : "");
-    if (open && !form.bad) tellThem(form.sheet ? (none ? "Answers save by themselves as you go." : same ? (blank() ? `Saved. ${blank()} still blank.` : "Saved. That\u2019s all of them.") : "Saving\u2026") : form.sent && same ? "Your answer is in. You can still change it." : form.tap ? "Tap an answer." : "");
+    if (open && !form.bad) tellThem(form.sheet ? (none ? "Answers save by themselves as you go." : same ? (blank() ? `Saved. ${blank()} still blank.` : "Saved. That\u2019s all of them.") : "Saving\u2026") : before && same ? "Your answer is in. You can still change it." : form.tap ? "Tap an answer." : "");
   }
   function tellThem(words, bad) { if (say.textContent !== words) say.textContent = words; say.classList.toggle("bad", !!bad); }
   async function post() {
