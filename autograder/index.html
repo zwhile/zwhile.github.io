@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev; frame-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types dompurify">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <title>Autograder</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="lib/fonts/fonts.css">
@@ -18,8 +18,8 @@
 <main id="main" tabindex="-1">
 <noscript><p class="notice">The autograder needs JavaScript. Turn it on in your browser's settings, then reload this page.</p></noscript>
 <section id="door" hidden>
-  <h1>Open an Assignment</h1>
-  <p id="code-help">Type the assignment code from the worksheet or Blackboard. Capital letters and dashes do not matter.</p>
+  <h1>Open an assignment</h1>
+  <p id="code-help">Type the assignment code from Blackboard. Capital letters and dashes do not matter.</p>
   <form class="code" novalidate>
     <label for="code">Assignment code</label>
     <div class="row"><input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-help code-said" maxlength="40"><button class="go">Open</button></div>
@@ -29,14 +29,14 @@
 <div id="work" hidden></div>
 </main>
 <footer class="page"><details><summary>Help and privacy</summary>
-  <h2>If something goes wrong</h2>
+  <h2>Troubleshooting</h2>
   <ul>
-    <li>If the code does not open an assignment, check each letter against the worksheet. Codes never contain the letters I, L, O or U, or the numbers 0 or 1.</li>
-    <li>If the checks do not start, reload the page and add your files again. An up-to-date browser is needed. C++ works best on a computer.</li>
-    <li>If a check seems wrong, email me your certificate and the name of the check.</li>
+    <li>If the code does not open an assignment, check each letter. Codes never contain the letters I, L, O or U, or the numbers 0 or 1.</li>
+    <li>If the checks do not start, update your browser, reload the page and add your files again. C++ works best on a computer.</li>
+    <li>If a check seems wrong, email me your code and the name of the check.</li>
   </ul>
-  <h2>What happens to your work</h2>
-  <p>Your code runs in your browser and stays on your device. When you make a certificate, a time service adds the official time. It does not receive your name or your code. This page saves nothing, so closing it clears everything.</p>
+  <h2>Privacy</h2>
+  <p>Your code runs in your browser and stays on your device. This page does not ask for your name or save anything, so closing it clears your files and changes.</p>
 </details></footer>
 </body>
 </html>

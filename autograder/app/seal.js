@@ -1,4 +1,4 @@
-// Codes, encryption, fingerprints and the signed time stamp.
+// Codes, encryption and fingerprints.
 const enc = new TextEncoder(), S = crypto.subtle;
 const alphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 export const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -36,22 +36,4 @@ export async function unlock(code, get) {
   const front = data.subarray(0, -32);
   if (!(await S.verify('HMAC', k.check, data.subarray(-32), front))) return null;
   return JSON.parse(new TextDecoder().decode(await pipe(await S.decrypt({ name: 'AES-CTR', counter: front.subarray(0, 16), length: 32 }, k.lock, front.subarray(16)), new DecompressionStream('gzip'))));
-}
-
-// ---- time stamps ----
-const signedText = (digest, time) => enc.encode(`autograder-stamp-v1\n${digest}\n${time}`);
-export async function getStamp(url, receipt) {
-  const digest = await fingerprint(receipt);
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }), signal: AbortSignal.timeout(15000), referrerPolicy: 'no-referrer', credentials: 'omit' });
-  if (!r.ok) throw new Error('No stamp');
-  const { time, signature } = await r.json();
-  if (typeof time !== 'string' || typeof signature !== 'string') throw new Error('No stamp');
-  return { digest, time, signature };
-}
-export async function checkStamp(publicKey, receipt, stamp) {
-  try {
-    if (!stamp || (await fingerprint(receipt)) !== stamp.digest) return false;
-    const key = await S.importKey('jwk', publicKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-    return await S.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromBase64(stamp.signature), signedText(stamp.digest, stamp.time));
-  } catch { return false; }
 }
