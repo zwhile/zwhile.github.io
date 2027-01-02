@@ -225,7 +225,7 @@ async function sql(plan, files, given, checks, box, tell) {
       else if (r.err) c.done({ status: 'error', kind: r.err.kind, detail: r.err.message, spot: r.err.line ? line(files, { file: name, line: r.err.line }) : null, note: r.err.kind === 'check' ? 'Your script ran, but a table or column this check looks for is missing.' : r.err.kind === 'setup' ? 'The setup for this assignment has a mistake. Please tell me.' : '' });
       else if (c.answer) c.done({ status: (await sealTable(c.salt, r.table, c)) === c.answer ? 'passed' : 'failed' });
       else if (!r.table) c.done({ status: c.table === null ? 'passed' : 'failed', note: c.table ? 'Your answer ran, but it did not return a table.' : '', table: null });
-      else c.done({ status: sameTable(r.table, c.table, c) ? 'passed' : 'failed', table: r.table, note: c.table && r.table.count !== c.table.count ? `Your answer returns ${r.table.count} row${r.table.count === 1 ? '' : 's'}; it should return ${c.table.count}.` : c.table && r.table.columns.length !== c.table.columns.length ? `Your answer has ${r.table.columns.length} column${r.table.columns.length === 1 ? '' : 's'}; it should have ${c.table.columns.length}.` : c.ordered && sameTable(r.table, c.table, { ...c, ordered: false }) ? 'The rows are right, but the order is not.' : '' });
+      else c.done({ status: sameTable(r.table, c.table, c) ? 'passed' : 'failed', table: r.table, note: (c.code && r.changed ? `Your answer changed ${r.changed} row${r.changed === 1 ? '' : 's'}. ` : '') + (c.table && r.table.count !== c.table.count ? (c.code ? `After your answer, the result has ${r.table.count} row${r.table.count === 1 ? '' : 's'}. It should have ${c.table.count}.` : `Your answer returns ${r.table.count} row${r.table.count === 1 ? '' : 's'}. It should return ${c.table.count}.`) : c.table && r.table.columns.length !== c.table.columns.length ? `Your answer has ${r.table.columns.length} column${r.table.columns.length === 1 ? '' : 's'}. It should have ${c.table.columns.length}.` : c.ordered && sameTable(r.table, c.table, { ...c, ordered: false }) ? 'The rows are right, but the order is not.' : c.columns && sameTable(r.table, c.table, { ...c, columns: false }) ? 'The values are right, but a column name is not.' : 'The result is different.') });
     } catch (e) { if (!(e instanceof TimeUp)) throw e; c.done(slow(limit)); }
   }
 }
@@ -303,6 +303,8 @@ async function studentTests(plan, files, given, checks, box, tell) {
 function resultOnly(r, language) {
   if (r.about === 'code') return { status: r.status, note: 'Look at the assignment again for what your code has to use or avoid.' };
   if (r.status === 'passed') return { status: 'passed' };
+  // In SQL the query is the student's own, so its result gives nothing away.
+  if (r.status === 'failed' && r.table) return { status: 'failed', table: r.table, note: r.note || 'Your answer ran, but the result is different.' };
   if (r.status === 'failed') return { status: 'failed', note: 'Your code ran, but the answer was different.' };
   if (r.status === 'slow' || r.kind === 'syntax' || (r.kind === 'missing' && language !== 'python')) { const { got, table, ...rest } = r; return rest; }
   const out = { status: r.status, kind: r.kind, spot: r.spot, note: r.note }, type = String(r.detail ?? '').split(':')[0];

@@ -61,10 +61,11 @@ export function checkItem(c, r, { files, goTo } = {}) {
     if (r.note) why.append(el('p', {}, r.note));
     const compile = r.kind === 'syntax' || r.kind === 'missing';
     // A check that hides its code hides the student's output too, since printing can reveal the inputs.
-    if (c.hidden && r.status === 'failed' && c.match !== 'pattern' && (c.expect != null || c.table) && !c.resultOnly) why.append(el('p', { class: 'name' }, c.match === 'contains' ? 'Your output should include' : 'Expected output'), c.table ? dataTable(c.table, 'Expected output') : c.expect.trim() ? codeBox(c.expect, { label: 'Expected output', output: true }) : el('p', {}, 'Nothing should be printed.'));
+    const both = r.table && c.table && !c.resultOnly;
+    if (c.hidden && !both && r.status === 'failed' && c.match !== 'pattern' && (c.expect != null || c.table) && !c.resultOnly) why.append(el('p', { class: 'name' }, c.match === 'contains' ? 'Your output should include' : 'Expected output'), c.table ? dataTable(c.table, 'Expected output') : c.expect.trim() ? codeBox(c.expect, { label: 'Expected output', output: true }) : el('p', {}, 'Nothing should be printed.'));
     if (!c.hidden && !compile && c.code) why.append(el('p', { class: 'name' }, 'Code the check ran'), codeBox(c.code, { label: 'What the check ran' }));
     if (!c.hidden && !compile && c.stdin) why.append(el('p', { class: 'name' }, 'Input'), codeBox(c.stdin, { label: 'What the check typed in' }));
-    if (!c.hidden && r.table && c.table) why.append(el('div', { class: 'pair' }, el('div', { class: 'box' }, el('p', { class: 'name' }, 'Expected result'), dataTable(c.table, 'Expected result')), el('div', { class: 'box' }, el('p', { class: 'name' }, 'Your result'), dataTable(r.table, 'Your result'))));
+    if (both) why.append(el('div', { class: 'pair' }, el('div', { class: 'box' }, el('p', { class: 'name' }, c.code ? 'Result after a correct answer' : 'Expected result'), dataTable(c.table, 'Expected result')), el('div', { class: 'box' }, el('p', { class: 'name' }, c.code ? 'Result after your answer' : 'Your result'), dataTable(r.table, 'Your result'))));
     else if (!c.hidden && r.got != null && c.expect != null && !compile && c.match !== 'pattern') {
       const at = r.status === 'failed' && ['lines', 'exact', undefined].includes(c.match) ? firstDifference(r.got, c.expect) : 0;
       why.append(el('div', { class: 'pair' }, el('div', { class: 'box' }, el('p', { class: 'name' }, c.match === 'contains' ? 'Your output should include' : 'Expected output'), codeBox(c.expect, { label: 'Expected output', output: true })),

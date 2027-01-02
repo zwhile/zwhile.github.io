@@ -12,6 +12,7 @@ let uploaded = {};        // needed name -> code as it was added
 let addedAs = {};         // needed name -> the name the file had
 let waiting = [];         // added files whose names do not match
 let unsaved = new Set();  // files edited here and not downloaded since
+let arrived = {};         // needed name -> when its file was added and what changed
 let accepted = '';        // problems the student chose to run with
 const announce = (e, text, bad = false) => { e.textContent = text; e.classList.toggle('bad', bad); };
 const list = (words) => words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
@@ -79,35 +80,61 @@ setInterval(refreshDates, 15000); document.addEventListener('visibilitychange', 
 // ---- files ----
 const ending = (n) => n.split('.').pop().toLowerCase();
 async function add(chosen) {
-  const problems = [], good = [];
+  const problems = [], good = [], news = new Set();
   for (const f of chosen) {
     if (f.size > 500000) { problems.push(`${f.name} is too large to be a code file.`); continue; }
     const data = new Uint8Array(await f.arrayBuffer());
     if (data.includes(0)) { problems.push(`${f.name} is not a plain text file. Save your code as plain text and add it again.`); continue; }
     const text = new TextDecoder().decode(data).replace(/\r\n?/g, '\n');
-    if (plan.submit.includes(f.name)) { use(f.name, text, f.name); good.push(f.name); }
+    if (plan.submit.includes(f.name)) { if (!mayReplace(f.name)) { problems.push(`Kept the ${f.name} you changed on this page.`); continue; } problems.unshift(use(f.name, text, f.name)); good.push(f.name); news.add(f.name); }
     else if (plan.submit.some((n) => ending(n) === ending(f.name))) waiting = [...waiting.filter((w) => w.name !== f.name), { name: f.name, text }];
     else problems.push(`${f.name} was left out, because this assignment does not need it.`);
   }
   // A file left over after every needed one arrived is an extra, unless it could be a newer copy.
   if (good.length && !absent().length) { const extra = waiting.filter((w) => chosen.some((f) => f.name === w.name)); if (extra.length) problems.push(`${list(extra.map((w) => w.name))} ${extra.length > 1 ? 'were' : 'was'} left out. This assignment needs only ${list(plan.submit)}.`); waiting = waiting.filter((w) => !extra.includes(w)); }
-  changed([good.length ? `Added ${list(good)}.` : '', ...problems], problems.length > 0);
+  const bad = problems.length > good.length; changed(problems, bad, news);
 }
-function use(name, text, from) { files[name] = uploaded[name] = text; addedAs[name] = from; unsaved.delete(name); }
-function changed(words = [], bad = false) {
+// Lines of the new version that differ, and how many old lines are gone.
+function compareLines(before, after) {
+  let a = before.replace(/\n$/, '').split('\n'), b = after.replace(/\n$/, '').split('\n'), skip = 0;
+  while (skip < a.length && skip < b.length && a[skip] === b[skip]) skip++;
+  a = a.slice(skip); b = b.slice(skip); while (a.length && b.length && a.at(-1) === b.at(-1)) { a.pop(); b.pop(); }
+  if (a.length * b.length > 4e6) return null;
+  const same = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1]);
+  const fresh = []; let i = 0, j = 0;
+  while (j < b.length) { if (i < a.length && a[i] === b[j]) { i++; j++; } else if (i < a.length && same[i + 1][j] >= same[i][j + 1]) i++; else fresh.push(skip + ++j); }
+  const gone = a.length - same[0][0], added = fresh.length, edits = Math.min(gone, added);
+  return { edits, added: added - edits, removed: gone - edits, at: fresh };
+}
+function describe(d) {
+  if (!d) return 'Many lines changed.';
+  const parts = [d.edits && `${plural(d.edits, 'line')} changed`, d.added && `${plural(d.added, 'line')} added`, d.removed && `${plural(d.removed, 'line')} removed`].filter(Boolean);
+  if (!parts.length) return 'No lines changed.';
+  return `${list(parts)}${d.at.length && d.at.length <= 6 ? ` (see line${d.at.length > 1 ? 's' : ''} ${list(d.at.map(String))})` : ''}.`;
+}
+const mayReplace = (name) => !unsaved.has(name) || confirm(`You changed ${name} on this page and have not downloaded it. Replace it with this file?`);
+// Takes a file in and says what happened.
+function use(name, text, from) {
+  const before = files[name], time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }), what = before == null ? '' : before === text ? 'It is the same as the version you had.' : describe(compareLines(before, text));
+  put(name, text, from); arrived[name] = { time, what, again: before != null };
+  return `${before == null ? 'Added' : 'Replaced'} ${from === name ? name : before == null ? `${from} as ${name}` : `${name} with ${from}`}. ${what}`.trim();
+}
+function put(name, text, from) { files[name] = uploaded[name] = text; addedAs[name] = from; unsaved.delete(name); }
+function changed(words = [], bad = false, news) {
   results = null; fill($('#results')); fill($('#before')); announce($('#run-said'), ''); $('#editors').hidden = true;
-  listFiles(); drawEditors(); drawFinal();
+  listFiles(news); drawEditors(); drawFinal();
   announce($('#files-said'), words.filter(Boolean).join(' '), bad);
 }
 const nameProblem = (r) => r.kind === 'answer' ? `No answer is labelled ${r.name}. Put the comment -- ${r.name} on the line above it.` : `There is no ${r.kind} called ${r.name}.${r.close ? ` Your code has ${r.close}, and capital letters count.` : ''}`;
-function listFiles() {
+function listFiles(news) {
   const lines = (t) => plural(t.replace(/\n$/, '').split('\n').length, 'line');
-  fill($('#have'), Object.keys(files).length ? el('ul', { class: 'have' }, plan.submit.map((n) => el('li', {}, el('code', {}, n), n in files ? `: added, ${lines(files[n])}${addedAs[n] !== n ? ` (from ${addedAs[n]})` : ''}` : ': missing'))) : null);
+  fill($('#have'), Object.keys(files).length ? el('ul', { class: 'have' }, plan.submit.map((n) => el('li', { class: news?.has(n) ? 'fresh' : null }, el('code', {}, n), n in files ? [`: ${lines(files[n])}${addedAs[n] !== n ? ` (from ${addedAs[n]})` : ''}`, el('span', { class: 'got' }, `${arrived[n].again ? 'Replaced' : 'Added'} at ${arrived[n].time}`)] : ': missing'))) : null);
   const names = Object.keys(files).length && !absent().length ? missingNames(plan, files) : [];
   fill($('#issues'), waiting.map((w) => {
     const fits = plan.submit.filter((n) => ending(n) === ending(w.name)), open = fits.filter((n) => !(n in files));
     return el('div', { class: 'notice' }, el('p', {}, el('code', {}, w.name), ` does not match a file name in this assignment. ${open.length ? '' : `You already added ${list(fits)}.`}`),
-      el('div', { class: 'actions' }, (open.length ? open : fits).map((n) => button(`${n in files ? 'Replace' : 'Use it as'} ${n}`, () => { waiting = waiting.filter((x) => x !== w); use(n, w.text, w.name); changed([`Added ${w.name} as ${n}.`]); $('#run').focus(); })), button('Leave it out', () => { waiting = waiting.filter((x) => x !== w); listFiles(); announce($('#files-said'), `${w.name} was left out.`); $('#files').focus(); })));
+      el('div', { class: 'actions' }, (open.length ? open : fits).map((n) => button(`${n in files ? 'Replace' : 'Use it as'} ${n}`, () => { waiting = waiting.filter((x) => x !== w); if (!mayReplace(n)) return listFiles(); changed([use(n, w.text, w.name)], false, new Set([n])); $('#run').focus(); })), button('Leave it out', () => { waiting = waiting.filter((x) => x !== w); listFiles(); announce($('#files-said'), `${w.name} was left out.`); $('#files').focus(); })));
   }), names.length ? el('div', { class: 'notice' }, el('p', {}, 'Your code is missing something this assignment asks for:'), el('ul', {}, names.map((r) => el('li', {}, nameProblem(r))))) : null);
 }
 
@@ -181,6 +208,16 @@ function drawFinal() {
     edited.length ? el('div', { class: 'notice' }, el('p', {}, `You changed ${list(edited)} on this page. Download the new version and upload that one.`), el('div', { class: 'actions' }, edited.map((n) => button(`Download ${n}`, () => download(n))))) : null,
     renamed.length ? el('div', { class: 'notice' }, renamed.map((n) => el('p', {}, `Your file is named ${addedAs[n]}, but Blackboard needs ${n}. Rename it, or download it here with the right name.`)), el('div', { class: 'actions' }, renamed.map((n) => button(`Download ${n}`, () => download(n))))) : null);
 }
+
+// ---- copying ----
+// Students can still copy inside the code editor and the code box. This discourages copying; it cannot prevent screenshots.
+const typing = (t) => t instanceof Element && t.closest('textarea, input');
+for (const kind of ['copy', 'cut']) document.addEventListener(kind, (e) => {
+  if (typing(e.target) || typing(document.activeElement)) return;
+  e.preventDefault(); document.querySelector('.no-copy')?.remove(); document.body.append(el('p', { class: 'no-copy', role: 'status' }, 'Copying is turned off here. You can still copy your own code in the editor.'));
+});
+document.addEventListener('dragstart', (e) => { if (!typing(e.target)) e.preventDefault(); });
+for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, (e) => { if (!e.ctrlKey && !e.metaKey) document.querySelector('.no-copy')?.remove(); });
 
 // ---- start ----
 const linked = decodeURIComponent(location.hash.slice(1));
