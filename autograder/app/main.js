@@ -17,6 +17,8 @@ let accepted = '';        // problems the student chose to run with
 const announce = (e, text, bad = false) => { e.textContent = text; e.classList.toggle('bad', bad); };
 const list = (words) => words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 const button = (text, click, kind = 'other') => el('button', { type: 'button', class: kind, on: { click } }, text);
+// How many lines students may change on the page. 0 turns the editor off.
+const editLimit = () => plan.edits ?? (plan.language === 'sql' ? 0 : 10);
 const status = (id) => el('p', { class: 'said', role: 'status', id });
 const absent = () => plan.submit.filter((n) => !(n in files));
 addEventListener('beforeunload', (e) => { if (unsaved.size) e.preventDefault(); });
@@ -175,22 +177,29 @@ function drawResults(notes, ran) {
   const byHand = plan.parts.filter((p) => p.manual).reduce((n, p) => n + p.points, 0);
   const rest = [plan.hiddenPoints && `${points(plan.hiddenPoints)} from checks that are not shown here`, plan.testPoints && `${points(plan.testPoints)} from the checks on your tests`, byHand && `${points(byHand)} that I grade by hand`].filter(Boolean);
   fill($('#results'), el('p', { class: 'sum' }, `${sums.earned} of ${points(sums.possible)} on these checks`), rest.length ? el('p', {}, `This is not your final grade. There are also ${list(rest)}.`) : null,
-    stopped ? el('div', { class: 'notice' }, first.spot?.line ? errorPlace(first, ran, goTo) : el('p', {}, 'Your code did not compile.'), el('p', {}, `Message: ${first.detail}${first.more > 0 ? ` (and ${plural(first.more, 'more error')} after it)` : ''}`), first.note ? el('p', {}, first.note) : null, el('p', {}, 'No checks can run until this is fixed.')) : null,
-    resultList(plan, shown, sums, { files: ran, goTo }), notes.length ? el('details', {}, el('summary', {}, `Compiler warnings (${notes.length})`), el('ul', {}, notes.map((n) => el('li', {}, `${n.file}, line ${n.line}: ${n.message}`)))) : null);
+    stopped ? el('div', { class: 'notice' }, first.spot?.line ? errorPlace(first, ran, editLimit() ? goTo : null) : el('p', {}, 'Your code did not compile.'), el('p', {}, `Message: ${first.detail}${first.more > 0 ? ` (and ${plural(first.more, 'more error')} after it)` : ''}`), first.note ? el('p', {}, first.note) : null, el('p', {}, 'No checks can run until this is fixed.')) : null,
+    resultList(plan, shown, sums, { files: ran, goTo: editLimit() ? goTo : null }), notes.length ? el('details', {}, el('summary', {}, `Compiler warnings (${notes.length})`), el('ul', {}, notes.map((n) => el('li', {}, `${n.file}, line ${n.line}: ${n.message}`)))) : null);
 }
 
 // ---- small changes on the page ----
 const download = (n) => { save(n, files[n], 'text/plain'); unsaved.delete(n); drawFinal(); };
 function drawEditors() {
   if (!Object.keys(files).length) return fill($('#editors'));
-  fill($('#editors'), el('h3', {}, 'Your code'), el('p', {}, 'You can make small changes here and run the checks again. The file on your device does not change, so download your new version when you finish.'),
+  const most = editLimit();
+  if (!most) return fill($('#editors'), el('p', {}, 'To fix your code, change it in your own editor and test it there. Then add the file again.'));
+  fill($('#editors'), el('h3', {}, 'Your code'), el('p', {}, `You can change up to ${plural(most, 'line')} here and run the checks again. For anything bigger, use your own editor and add the file again. The file on your device does not change, so download your new version when you finish.`),
     plan.submit.filter((n) => n in files).map((n, i) => {
       const gutter = el('pre', { class: 'gutter', 'aria-hidden': 'true' }), area = el('textarea', { id: `edit-${i}`, class: 'code', spellcheck: false, autocomplete: 'off', autocapitalize: 'none', wrap: 'off', value: files[n] });
       const count = () => { const k = area.value.split('\n').length; if (gutter.childElementCount !== k) fill(gutter, Array.from({ length: k }, (_, j) => el('span', {}, j + 1))); area.rows = Math.min(Math.max(k, 6), 24); };
       area.addEventListener('scroll', () => { gutter.scrollTop = area.scrollTop; });
-      area.addEventListener('input', () => { files[n] = area.value; if (area.value === uploaded[n]) unsaved.delete(n); else unsaved.add(n); count(); listFiles(); drawFinal(); if (results) announce($('#edit-said'), 'These results are for the code before your change. Run the checks again to update them.'); });
+      const tally = el('p', { role: 'status' }), edits = (t) => { const d = compareLines(uploaded[n], t); return d ? d.edits + d.added + d.removed : Infinity; };
+      const show = (full) => { const k = edits(files[n]), text = full ? `That would change more than ${plural(most, 'line')}. Make bigger changes in your own editor, then add the file again.` : k ? `${k} of ${plural(most, 'line')} changed.` : ''; if (tally.textContent !== text) tally.textContent = text; };
+      for (const kind of ['paste', 'drop']) area.addEventListener(kind, (e) => { e.preventDefault(); tally.textContent = 'Pasting is turned off here. Paste into your own editor, then add the file again.'; });
+      for (const kind of ['copy', 'cut']) area.addEventListener(kind, (e) => { e.preventDefault(); tally.textContent = 'Copying is turned off here. Use the download button to keep your changes.'; });
+      let caret = 0; area.addEventListener('beforeinput', () => { caret = area.selectionStart; });
+      area.addEventListener('input', () => { if (edits(area.value) > most) { const top = area.scrollTop; area.value = files[n]; area.setSelectionRange(caret, caret); area.scrollTop = top; return show(true); } files[n] = area.value; show(); if (area.value === uploaded[n]) unsaved.delete(n); else unsaved.add(n); count(); listFiles(); drawFinal(); if (results) announce($('#edit-said'), 'These results are for the code before your change. Run the checks again to update them.'); });
       count();
-      return el('div', { class: 'field' }, el('label', { for: `edit-${i}` }, n), el('div', { class: 'editor' }, gutter, area), el('div', { class: 'actions' }, button(`Download ${n}`, () => download(n)), button(`Undo changes to ${n}`, () => { if (files[n] === uploaded[n] || !confirm(`Go back to the ${n} you added?`)) return; files[n] = uploaded[n]; unsaved.delete(n); area.value = files[n]; count(); listFiles(); drawFinal(); })));
+      return el('div', { class: 'field' }, el('label', { for: `edit-${i}` }, n), el('div', { class: 'editor' }, gutter, area), tally, el('div', { class: 'actions' }, button(`Download ${n}`, () => download(n)), button(`Undo changes to ${n}`, () => { if (files[n] === uploaded[n] || !confirm(`Go back to the ${n} you added?`)) return; files[n] = uploaded[n]; unsaved.delete(n); area.value = files[n]; show(); count(); listFiles(); drawFinal(); })));
     }), el('div', { class: 'actions' }, button('Run the checks again', () => { announce($('#edit-said'), ''); $('#h-run').scrollIntoView(); run(); }, 'go')), status('edit-said'));
 }
 function goTo(spot) {
@@ -210,11 +219,11 @@ function drawFinal() {
 }
 
 // ---- copying ----
-// Students can still copy inside the code editor and the code box. This discourages copying; it cannot prevent screenshots.
-const typing = (t) => t instanceof Element && t.closest('textarea, input');
+// This discourages copying; it cannot prevent screenshots. The editor has its own rules.
+const typing = (t) => t instanceof Element && t.closest('textarea, #code');
 for (const kind of ['copy', 'cut']) document.addEventListener(kind, (e) => {
-  if (typing(e.target) || typing(document.activeElement)) return;
-  e.preventDefault(); document.querySelector('.no-copy')?.remove(); document.body.append(el('p', { class: 'no-copy', role: 'status' }, 'Copying is turned off here. You can still copy your own code in the editor.'));
+  if (typing(e.target)) return;
+  e.preventDefault(); document.querySelector('.no-copy')?.remove(); document.body.append(el('p', { class: 'no-copy', role: 'status' }, 'Copying is turned off on this page.'));
 });
 document.addEventListener('dragstart', (e) => { if (!typing(e.target)) e.preventDefault(); });
 for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, (e) => { if (!e.ctrlKey && !e.metaKey) document.querySelector('.no-copy')?.remove(); });
