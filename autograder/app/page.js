@@ -25,6 +25,7 @@ export function codeBox(text, { label, output = false, numbered = false, here, f
   return el('div', { class: 'codebox' + (output ? ' output' : ''), tabIndex: 0, role: 'group', 'aria-label': label }, el('pre', {}, inner));
 }
 export function dataTable(t, caption) {
+  if (t.output) return t.count ? codeBox(t.rows.map((r) => r[0]).join('\n'), { label: caption, output: true }) : el('p', {}, 'Nothing was printed.');
   const shown = t.rows.slice(0, 50);
   return el('div', { class: 'wide', tabIndex: 0, role: 'group', 'aria-label': caption }, el('table', { class: 'data' }, el('thead', {}, el('tr', {}, t.columns.map((c) => el('th', { scope: 'col' }, c)))),
     el('tbody', {}, shown.map((r) => el('tr', {}, r.map((v) => (v === null ? el('td', { class: 'none' }, 'null') : el('td', {}, v))))))), t.count > shown.length ? el('p', {}, `${t.count - shown.length} more rows are not shown.`) : null);
